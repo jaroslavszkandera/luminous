@@ -1,8 +1,16 @@
 import { GridView, GridViewState } from "grid-view.slint";
 import { FullView, FullViewState } from "full-view.slint";
 import { Palette } from "std-widgets.slint";
-import { ImgFmt, EditOp, EditOpKind, GridItem, ViewMode } from "common.slint";
 import { PipelineStep, PipelineStepKind, RotateAngle } from "side-panel.slint";
+import {
+    ImgFmt,
+    EditOp,
+    EditOpKind,
+    GridItem,
+    ViewMode,
+    Sort,
+    SortType,
+} from "common.slint";
 
 export { GridItem, ViewMode }from "common.slint";
 export { FullViewState }from "full-view.slint";
@@ -27,12 +35,15 @@ export component MainWindow inherits Window {
     callback quit-app();
     callback open-images();
     callback view-changed(ViewMode);
+    callback sort-images(SortType);
 
     // App State
     in property <color> app-background: Palette.background;
     in-out property <ViewMode> view-mode: ViewMode.grid;
     in property <[string]> encoder_extensions;
     in property <int> total-images;
+    in property <Sort> sort;
+    property <bool> menu-bar-show: false;
 
     // Bindings
     in property <string> bind-quit;
@@ -88,6 +99,10 @@ export component MainWindow inherits Window {
                 }
                 full-ui.reset-zoom();
                 view-changed(root.view-mode);
+                return accept;
+            }
+            if (event.text == Key.Alt) {
+                menu-bar-show = !menu-bar-show;
                 return accept;
             }
             if (root.view-mode == ViewMode.full) {
@@ -241,6 +256,46 @@ export component MainWindow inherits Window {
         }
         return-focus => {
             root.return-focus();
+        }
+    }
+
+    menu-bar := MenuBar {
+        visible: menu-bar-show;
+        Menu {
+            title: @tr("File");
+            MenuItem {
+                title: @tr("Open folder...");
+                activated => { open-images(); }
+                shortcut: @keys(Control + O);
+            }
+        }
+
+        Menu {
+            property <string> sort-order-str: (root.sort.asc ? " (Asc)" : " (Desc)");
+            title: @tr("Sort");
+            MenuItem {
+                title: @tr("Name") + (root.sort.sort-type == SortType.Name ? sort-order-str : "");
+                activated => {
+                    sort-images(SortType.Name);
+                }
+                shortcut: @keys(Control + "1");
+            }
+
+            MenuItem {
+                title: @tr("Modified") + (root.sort.sort-type == SortType.Modified ? sort-order-str : "");
+                activated => {
+                    sort-images(SortType.Modified);
+                }
+                shortcut: @keys(Control + "2");
+            }
+
+            MenuItem {
+                title: @tr("Size") + (root.sort.sort-type == SortType.Size ? sort-order-str : "");
+                activated => {
+                    sort-images(SortType.Size);
+                }
+                shortcut: @keys(Control + "3");
+            }
         }
     }
 }

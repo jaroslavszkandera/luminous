@@ -43,13 +43,6 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
     });
 
     let acc = app_controller.clone();
-    gv.on_request_sort(move |ascending| {
-        debug!("on_request_sort {}", ascending);
-        acc.borrow_mut().set_sort_asceding(ascending);
-        acc.borrow_mut().rebuild_view();
-    });
-
-    let acc = app_controller.clone();
     gv.on_image_selected(move |index| {
         let c_ref = acc.borrow();
         let Some(ui) = acc.borrow().window_weak.upgrade() else {

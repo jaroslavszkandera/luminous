@@ -32,17 +32,9 @@ pub(crate) struct AppController {
     pub(crate) window_weak: slint::Weak<MainWindow>,
 }
 
-pub enum SortType {
-    Name,
-    Modified,
-    Size,
-    // Format,
-}
-
 pub struct Query {
     pub text: String,
-    pub sort: SortType,
-    pub asc: bool,
+    pub sort: Sort,
 }
 
 impl AppController {
@@ -121,8 +113,10 @@ impl AppController {
             grid_model: Rc::new(VecModel::default()),
             query: Query {
                 text: String::new(),
-                sort: SortType::Name,
-                asc: true,
+                sort: Sort {
+                    sort_type: SortType::Name,
+                    asc: true,
+                },
             },
             window_weak: window.as_weak(), // Why weak?
         }
@@ -150,14 +144,14 @@ impl AppController {
         // TODO: plugin search next...
 
         let image_entries = |img_id: ImageId| &self.scan.image_entries[img_id.0 as usize];
-        match self.query.sort {
+        match self.query.sort.sort_type {
             SortType::Name => {
                 ids.sort_by(|&a, &b| image_entries(a).path.cmp(&image_entries(b).path))
             }
             SortType::Modified => ids.sort_by_key(|&id| image_entries(id).mtime),
             SortType::Size => ids.sort_by_key(|&id| image_entries(id).size),
         }
-        if !self.query.asc {
+        if !self.query.sort.asc {
             ids.reverse();
         }
 
@@ -177,12 +171,10 @@ impl AppController {
         let weak_ui = self.window_weak.clone();
         let selected_count = self.selected.len() as i32;
         let total_images = self.catalog_view.len() as i32;
-        let sort_asc = self.query.asc;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak_ui.upgrade() {
                 let gv = ui.global::<GridViewState>();
                 gv.set_selected_count(selected_count);
-                gv.set_sort_asc(sort_asc);
                 ui.set_total_images(total_images);
                 ui.invoke_refresh_grid();
             }
@@ -193,9 +185,18 @@ impl AppController {
         }
     }
 
-    // tmp
-    fn set_sort_asceding(&mut self, ascending: bool) {
-        self.query.asc = ascending;
+    fn handle_sort(&mut self, sort_type: SortType) {
+        if self.query.sort.sort_type == sort_type {
+            self.query.sort.asc = !self.query.sort.asc;
+        } else {
+            self.query.sort.sort_type = sort_type;
+            self.query.sort.asc = true;
+        }
+        if let Some(ui) = self.window_weak.upgrade() {
+            ui.set_sort(self.query.sort.clone());
+        };
+        debug!("handle_sort {:?}", self.query.sort);
+        self.rebuild_view();
     }
 
     fn set_search_text(&mut self, text: &str) {
@@ -234,15 +235,26 @@ impl AppController {
         let grid_vec: Vec<GridItem> = self.catalog_view[gv_idxs.start..gv_idxs.end]
             .iter()
             .enumerate()
-            .map(|(i, &img_id)| GridItem {
-                img_id: img_id.0 as i32,
-                grid_id: (gv_idxs.start + i) as i32,
-                image: self
-                    .loader
-                    .get_grid_thumb(img_id)
-                    .map(Image::from_rgba8)
-                    .unwrap_or_default(),
-                selected: self.selected.contains(&img_id),
+            .map(|(i, &img_id)| {
+                let row_idx = gv_idxs.start + i;
+
+                let existing_image = self
+                    .grid_model
+                    .row_data(i)
+                    .map(|item| item.image)
+                    .unwrap_or_default();
+
+                GridItem {
+                    img_id: img_id.0 as i32,
+                    grid_id: row_idx as i32,
+                    image: self
+                        .loader
+                        .get_grid_thumb(img_id)
+                        .map(Image::from_rgba8)
+                        // .unwrap_or_default() // When to switch to default?
+                        .unwrap_or(existing_image),
+                    selected: self.selected.contains(&img_id),
+                }
             })
             .collect();
         self.grid_model.set_vec(grid_vec);
@@ -743,6 +755,7 @@ impl AppController {
                 ViewMode::Full
             });
             ui.set_total_images(scan_len);
+            ui.set_sort(acc.query.sort.clone());
         }
 
         drop(acc); // set exif borrows a ref
@@ -848,6 +861,11 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
             ViewMode::Full => View::Full,
         };
         acc.borrow().loader.set_active_view(active_view);
+    });
+
+    let acc = app_controller.clone();
+    main_window.on_sort_images(move |sort_type| {
+        acc.borrow_mut().handle_sort(sort_type);
     });
 
     let mut sorted_exts: Vec<slint::SharedString> = encoder_extensions

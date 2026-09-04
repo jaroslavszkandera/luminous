@@ -36,6 +36,13 @@ export enum Channel {
     Value,
 }
 
+export enum SortType { Name, Modified, Size }
+
+export struct Sort {
+    sort-type: SortType,
+    asc: bool,
+}
+
 export struct EditOp {
     kind: EditOpKind,
     int-val: int,

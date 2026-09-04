@@ -13,14 +13,12 @@ export global GridViewState {
     in property <[GridItem]> model;
     in-out property <int> grid-cols;
     in-out property <int> selected-count: 0;
-    in-out property <bool> sort-asc;
     in property <bool> side-panel-visible;
     in property <int> curr-grid-row: -1;
 
     callback request-grid-data(int, int, int);
     callback bucket-resolution-changed(int);
     callback search-submitted(string);
-    callback request-sort(bool);
 
     callback image-selected(int);
     callback toggle-selection(int);
@@ -144,27 +142,20 @@ export component GridView inherits Rectangle {
                 padding: 5px;
                 spacing: 5px;
 
-                Button {
-                    icon: @image-url("icons/folder.svg");
-                    colorize-icon: true;
-                    clicked => {
-                        open-images();
-                    }
-                }
+                // TODO: Folder structure
+                // Button {
+                //     icon: @image-url("icons/folder.svg");
+                //     colorize-icon: true;
+                //     clicked => {
+                //         open-images();
+                //     }
+                // }
 
                 Button {
                     text: GridViewState.selected-count > 0 ? GridViewState.selected-count + "/" + total-images : total-images;
                     clicked => {
                         GridViewState.toggle-select-all(GridViewState.selected-count == 0);
                         GridViewState.selected-count = GridViewState.selected-count > 0 ? 0 : total-images;
-                    }
-                }
-
-                Button {
-                    icon: @image-url("icons/import-export-arrows.svg");
-                    colorize-icon: true;
-                    clicked => {
-                        GridViewState.request-sort(!GridViewState.sort-asc);
                     }
                 }
 
