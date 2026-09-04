@@ -1,6 +1,11 @@
 import { Palette } from "std-widgets.slint";
 
-export { PipelinePanel, PipelineStep, PipelineStepKind, RotateAngle } from "pipeline-panel.slint";
+export {
+    PipelinePanel,
+    PipelineStep,
+    PipelineStepKind,
+    RotateAngle,
+}from "pipeline-panel.slint";
 
 export component SidePanel inherits Rectangle {
     in property <bool> is-visible: true;
@@ -11,8 +16,9 @@ export component SidePanel inherits Rectangle {
     property <length> handle-touch-width: 6px;
 
     width: is-visible ? side-width : 0px;
-    background: Palette.foreground.darker(10%);
     clip: true;
+
+    animate width { duration: 50ms; }
 
     TouchArea {
         x: 0;

@@ -7,9 +7,10 @@ export component ExifTable inherits Rectangle {
     StandardTableView {
         height: parent.height;
         width: parent.width;
+        // TODO: tag column should be fixed width of longest text
         columns: [
-            { title: "Tag" },
-            { title: "Value" },
+            { title: "Tag", min_width: 250px, horizontal_stretch: 0.0 },
+            { title: "Value", horizontal_stretch: 1.0 },
         ];
         rows: exif-rows;
     }

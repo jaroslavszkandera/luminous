@@ -1,5 +1,6 @@
 use dashmap::DashMap;
 use directories::ProjectDirs;
+use image::{DynamicImage, ImageDecoder, metadata::Orientation};
 use log::{debug, error, trace};
 use sha2::{Digest, Sha256};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -23,7 +24,18 @@ fn placeholder() -> SharedPixelBuffer<Rgba8Pixel> {
     SharedPixelBuffer::<Rgba8Pixel>::new(1, 1)
 }
 
-pub fn to_pixel_buffer(img: image::DynamicImage) -> SharedPixelBuffer<Rgba8Pixel> {
+fn decode_oriented(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)?
+        .into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+pub fn to_pixel_buffer(img: DynamicImage) -> SharedPixelBuffer<Rgba8Pixel> {
     let rgba = img.into_rgba8();
     SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
 }
@@ -376,7 +388,7 @@ impl ImageLoader {
         );
 
         let dynamic = match known_format {
-            Some(_) => image::load_from_memory(&bytes)
+            Some(_) => decode_oriented(&bytes)
                 .map_err(|e| error!("Load failed {path:?}: {e}"))
                 .ok(),
             None => plugin_manager.decode_dynamic(path),
@@ -427,7 +439,7 @@ impl ImageLoader {
         );
 
         match known_format {
-            Some(_) => image::load_from_memory(&bytes)
+            Some(_) => decode_oriented(&bytes)
                 .map(to_pixel_buffer)
                 .map_err(|e| error!("Image load failed {path:?}: {e}"))
                 .unwrap_or_else(|_| placeholder()),
