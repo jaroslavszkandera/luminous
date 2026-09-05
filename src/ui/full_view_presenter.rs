@@ -1,19 +1,18 @@
 use crate::AppController;
 use crate::FullViewState;
+use crate::ImageMetadata as UiImageMetadata;
 use crate::MainWindow;
 use crate::image_processing::save_image;
+
+use luminous_fs_scan::{ImageMetadata, format_size};
+use luminous_plugins::{PluginCapability, manifest::InteractiveCapability};
+
 // use cocotools::coco::object_detection::{
 //     Annotation, Bbox, Dataset, Image as CocoImage, Rle, Segmentation,
 // };
-use log::{debug, error};
-use luminous_plugins::{PluginCapability, manifest::InteractiveCapability};
-use slint::{
-    ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString,
-    StandardListViewItem, VecModel,
-};
+use log::debug;
+use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
-use std::fs::File;
-use std::io::BufReader;
 // use std::path::Path;
 use std::rc::Rc;
 
@@ -24,13 +23,11 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
     let acc = app_controller.clone();
     fv.on_request_next_image(move || {
         acc.borrow().handle_navigate(1);
-        set_exif(&acc.clone());
     });
 
     let acc = app_controller.clone();
     fv.on_request_prev_image(move || {
         acc.borrow().handle_navigate(-1);
-        set_exif(&acc.clone());
     });
 
     let acc = app_controller.clone();
@@ -200,6 +197,54 @@ fn refresh_interactive_plugins(app_controller: &Rc<RefCell<AppController>>) {
     }
 }
 
+pub fn to_ui_metadata(image_metadata: Option<&ImageMetadata>) -> UiImageMetadata {
+    let Some(md) = image_metadata else {
+        return UiImageMetadata {
+            datetime: "Unknown date".into(),
+            name: "Unknown name".into(),
+            path: "Unknown path".into(),
+            size: "Unknown size".into(),
+            resolution: "Unknown resolution".into(),
+            camera_model: "Unknown camera".into(),
+            megapixels: String::new().into(),
+            iso: String::new().into(),
+            focal_lenght: String::new().into(),
+            exposure_bias: String::new().into(),
+            apeture: String::new().into(),
+            shutter_speed: String::new().into(),
+        };
+    };
+
+    UiImageMetadata {
+        datetime: md.date.clone().into(),
+        name: md.name.clone().into(),
+        path: md.path.clone().into(),
+        size: format_size(md.size).into(),
+        resolution: format!("{}x{}", md.width, md.height).into(),
+        camera_model: md
+            .camera_model
+            .clone()
+            .unwrap_or("Image info".to_string())
+            .into(),
+        megapixels: if md.megapixels.round() as i64 > 0 {
+            format!("{:.0}MP", md.megapixels)
+        } else {
+            String::new()
+        }
+        .into(),
+        iso: md
+            .iso
+            .as_deref()
+            .map(|iso| format!("ISO {iso}"))
+            .unwrap_or_default()
+            .into(),
+        focal_lenght: md.focal_length.clone().unwrap_or_default().into(),
+        exposure_bias: md.exposure_bias.clone().unwrap_or_default().into(),
+        apeture: md.aperture.clone().unwrap_or_default().into(),
+        shutter_speed: md.shutter_speed.clone().unwrap_or_default().into(),
+    }
+}
+
 // TODO
 // fn save_mask(mask_buffer: SharedPixelBuffer<Rgba8Pixel>, path: &Path, file_name: &str) -> bool {
 //     let width = mask_buffer.width() as usize;
@@ -313,70 +358,3 @@ fn refresh_interactive_plugins(app_controller: &Rc<RefCell<AppController>>) {
 //         })
 //         .unwrap_or(false)
 // }
-
-fn set_empty_exif() -> slint::ModelRc<slint::ModelRc<StandardListViewItem>> {
-    slint::ModelRc::new(VecModel::from(vec![slint::ModelRc::new(VecModel::from(
-        vec![
-            StandardListViewItem::from(SharedString::from("No EXIF data")),
-            StandardListViewItem::from(SharedString::from("")),
-        ],
-    ))]))
-}
-
-fn set_exif_rows(
-    app_controller: &Rc<RefCell<AppController>>,
-    rows: slint::ModelRc<slint::ModelRc<StandardListViewItem>>,
-) {
-    if let Some(ui) = app_controller.borrow().window_weak.upgrade() {
-        ui.global::<FullViewState>().set_exif_rows(rows);
-    }
-}
-
-pub fn set_exif(app_controller: &Rc<RefCell<AppController>>) {
-    let c_ref = app_controller.borrow();
-    let img_path = {
-        match c_ref.loader.get_curr_img_path() {
-            Some(p) => p,
-            None => {
-                return set_exif_rows(&app_controller, set_empty_exif());
-            }
-        }
-    };
-
-    let file = match File::open(&img_path) {
-        Ok(f) => f,
-        Err(e) => {
-            error!("Cannot open file {:?}: {}", img_path, e);
-            return set_exif_rows(app_controller, set_empty_exif());
-        }
-    };
-
-    let exif = match exif::Reader::new().read_from_container(&mut BufReader::new(file)) {
-        Ok(e) => e,
-        Err(_e) => {
-            // error!("Cannot read EXIF from {:?}: {}", img_path, _e);
-            return set_exif_rows(app_controller, set_empty_exif());
-        }
-    };
-
-    let rows: Vec<slint::ModelRc<StandardListViewItem>> = exif
-        .fields()
-        .filter_map(|f| {
-            let tag = f.tag.to_string();
-            let value = f.display_value().with_unit(&exif).to_string();
-
-            Some(slint::ModelRc::new(VecModel::from(vec![
-                StandardListViewItem::from(SharedString::from(tag.as_str())),
-                StandardListViewItem::from(SharedString::from(value.as_str())),
-            ])))
-        })
-        .collect();
-
-    let model = if rows.is_empty() {
-        set_empty_exif()
-    } else {
-        slint::ModelRc::new(VecModel::from(rows))
-    };
-
-    set_exif_rows(&app_controller, model);
-}

@@ -4,13 +4,14 @@ import { SidePanel } from "side-panel.slint";
 import { EditsPanel } from "edits-panel.slint";
 import { SelectRect, ImgRect } from "select-rect.slint";
 import { InteractivePlugin, Plugin } from "plugins.slint";
-import { ExifTable } from "exif.slint";
+import { ImageMetadata, ImageMetadataText } from "exif.slint";
 
 export global FullViewState {
     in property <image> curr-image;
     in property <string> curr-image-name;
     in property <int> curr-image-index;
-    in property <[[StandardListViewItem]]> exif-rows;
+    // in property <[[StandardListViewItem]]> exif-rows;
+    in property <ImageMetadata> image-metadata;
     in property <bool> side-panel-visible;
     in property <bool> footer-visible;
 
@@ -91,9 +92,10 @@ export component DeleteConfirmPopup inherits Rectangle {
     }
 }
 
-export component FullView inherits TouchArea {
+export component FullView inherits Rectangle {
     in property <[string]> encoder_extensions;
     in property <int> total-images;
+    out property <{ w: length, h: length }> img-dims: { w: img-rect.width, h: img-rect.height };
 
     callback exit-full-view();
     callback open-images();
@@ -108,7 +110,7 @@ export component FullView inherits TouchArea {
     property <length> start-drag-y;
     property <float> start-pan-x: 0.5;
     property <float> start-pan-y: 0.5;
-    property <length> side-panel-width: 240px;
+    property <length> side-panel-width: 350px;
     property <bool> dragging: false;
     property <float> pinch-initial-scale: 1.0;
 
@@ -123,20 +125,16 @@ export component FullView inherits TouchArea {
     property <bool> rmb-down;
     property <bool> show-context-menu;
 
-    mouse-cursor: (root.dragging && zoom-scale > 1.0) ? grabbing : crosshair;
-
     coords-timer := Timer {
         interval: 60ms;
         running: root.visible;
         triggered => {
-            if (root.mouse-x != root.last-coords-x || root.mouse-y != root.last-coords-y) {
-                root.last-coords-x = root.mouse-x;
-                root.last-coords-y = root.mouse-y;
+            if (img-rect.mouse-x != root.last-coords-x || img-rect.mouse-y != root.last-coords-y) {
+                root.last-coords-x = img-rect.mouse-x;
+                root.last-coords-y = img-rect.mouse-y;
                 if (FullViewState.curr-image.width > 0 && FullViewState.curr-image.height > 0) {
-                    let rel-x = root.mouse-x - img-rect.x;
-                    let rel-y = root.mouse-y - img-rect.y;
-                    let x = clamp(Math.round((rel-x - root.img-vis-x) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.width);
-                    let y = clamp(Math.round((rel-y - root.img-vis-y) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.height);
+                    let x = clamp(Math.round((img-rect.mouse-x - root.img-vis-x) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.width);
+                    let y = clamp(Math.round((img-rect.mouse-y - root.img-vis-y) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.height);
                     root.display-coords = x + "," + y;
                 }
             }
@@ -169,8 +167,6 @@ export component FullView inherits TouchArea {
         if (old-scale == new-scale) {
             return;
         }
-        let rel-x = center-x - img-rect.x;
-        let rel-y = center-y - img-rect.y;
         let old-img-w = img-rect.width * old-scale;
         let old-img-h = img-rect.height * old-scale;
         let old-x = (img-rect.width - old-img-w) * pan-pos-x;
@@ -180,8 +176,8 @@ export component FullView inherits TouchArea {
         let new-img-w = img-rect.width * new-scale;
         let new-img-h = img-rect.height * new-scale;
 
-        let new-x = rel-x - (rel-x - old-x) * ratio;
-        let new-y = rel-y - (rel-y - old-y) * ratio;
+        let new-x = center-x - (center-x - old-x) * ratio;
+        let new-y = center-y - (center-y - old-y) * ratio;
 
         zoom-scale = new-scale;
         if (new-img-w > img-rect.width) {
@@ -196,123 +192,17 @@ export component FullView inherits TouchArea {
         if (select-rect.selection.w < 1px || select-rect.selection.h < 1px) {
             return;
         }
-        let cx = root.img-vis-x + (select-rect.selection.x + select-rect.selection.w / 2) * root.img-render-scale + img-rect.x;
-        let cy = root.img-vis-y + (select-rect.selection.y + select-rect.selection.h / 2) * root.img-render-scale + img-rect.y;
+        let cx = root.img-vis-x + (select-rect.selection.x + select-rect.selection.w / 2) * root.img-render-scale;
+        let cy = root.img-vis-y + (select-rect.selection.y + select-rect.selection.h / 2) * root.img-render-scale;
         let zoom-factor = Math.min(img-rect.width / (select-rect.selection.w * root.img-render-scale), img-rect.height / (select-rect.selection.h * root.img-render-scale));
         zoom(zoom-factor, cx, cy);
     }
 
-    function to-image-coords(screen-x: length, screen-y: length) -> { x: int, y: int } {
-        let rel-x = screen-x - img-rect.x;
-        let rel-y = screen-y - img-rect.y;
+    function to-image-coords(local-x: length, local-y: length) -> { x: int, y: int } {
         return {
-            x: clamp(Math.round((rel-x - root.img-vis-x) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.width),
-            y: clamp(Math.round((rel-y - root.img-vis-y) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.height),
+            x: clamp(Math.round((local-x - root.img-vis-x) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.width),
+            y: clamp(Math.round((local-y - root.img-vis-y) / (root.img-render-scale * 1px)), 0, FullViewState.curr-image.height),
         };
-    }
-
-    pointer-event(event) => {
-        context-menu.enabled = false;
-        if (event.button == PointerEventButton.middle) {
-            if (event.kind == PointerEventKind.down) {
-                root.start-drag-x = root.mouse-x;
-                root.start-drag-y = root.mouse-y;
-                root.start-pan-x = root.pan-pos-x;
-                root.start-pan-y = root.pan-pos-y;
-                root.dragging = true;
-            } else if (event.kind == PointerEventKind.up) {
-                root.dragging = false;
-            }
-        }
-        if (event.button == PointerEventButton.left) {
-            if (event.kind == PointerEventKind.down) {
-                root.start-drag-x = root.mouse-x;
-                root.start-drag-y = root.mouse-y;
-                select-rect.show(root.mouse-x - img-rect.x, root.mouse-y - img-rect.y);
-            } else if (event.kind == PointerEventKind.up) {
-                if (select-rect.selection.w < 2px || select-rect.selection.h < 2px) {
-                    if FullViewState.curr-image.width > 0 {
-                        let coords = root.to-image-coords(root.mouse-x, root.mouse-y);
-                        if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].click-active {
-                            debug("request-segmentation:", FullViewState.interactive-plugins[interactive-plugins-idx].id, interactive-plugins-idx);
-                            FullViewState.request-segmentation(FullViewState.interactive-plugins[interactive-plugins-idx].id, coords.x, coords.y, -1, -1, "");
-                        } else if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].select-active && coords.x != coords.x + select-rect.selection.w / 1px {
-                            select-rect.confirmed();
-                        }
-                    }
-                    select-rect.hide();
-                }
-            }
-        }
-        if (event.button == PointerEventButton.right) {
-            if (event.kind == PointerEventKind.down) {
-                root.start-drag-x = root.mouse-x;
-                root.start-drag-y = root.mouse-y;
-                root.start-pan-x = root.pan-pos-x;
-                root.start-pan-y = root.pan-pos-y;
-                root.dragging = true;
-                rmb-down = true;
-                show-context-menu = true;
-            } else if (event.kind == PointerEventKind.up) {
-                root.dragging = false;
-                rmb-down = false;
-                if (show-context-menu) {
-                    context-menu.enabled = true;
-                    context-menu.show({ x: root.mouse-x, y: root.mouse-y });
-                }
-            }
-        }
-    }
-
-    double-clicked => {
-        reset-zoom();
-        exit-full-view();
-    }
-
-    moved => {
-        if (dragging && zoom-scale > 1.0) {
-            show-context-menu = false;
-            let dx = root.mouse-x - root.start-drag-x;
-            let dy = root.mouse-y - root.start-drag-y;
-            let overflow-x = img-rect.width * (zoom-scale - 1);
-            let overflow-y = img-rect.height * (zoom-scale - 1);
-            if (overflow-x > 0px) {
-                root.pan-pos-x = clamp(root.start-pan-x - dx / overflow-x, 0, 1);
-            }
-            if (overflow-y > 0px) {
-                root.pan-pos-y = clamp(root.start-pan-y - dy / overflow-y, 0, 1);
-            }
-        }
-        if (root.pressed && !dragging) {
-            select-rect.update-selection(
-                { x: root.start-drag-x - img-rect.x, y: root.start-drag-y - img-rect.y },
-                { x: root.mouse-x - img-rect.x, y: root.mouse-y - img-rect.y },
-            );
-        }
-    }
-
-    scroll-event(event) => {
-        let scroll-up = event.delta-y > 0;
-        if (event.modifiers.control || rmb-down) {
-            zoom(scroll-up ? 1.1 : 0.9, root.mouse-x, root.mouse-y);
-            show-context-menu = false;
-
-            root.start-pan-x = root.pan-pos-x;
-            root.start-pan-y = root.pan-pos-y;
-            root.start-drag-x = root.mouse-x;
-            root.start-drag-y = root.mouse-y;
-        } else {
-            if (zoom-scale > 1) {
-                return reject;
-            }
-            select-rect.cancelled();
-            if (scroll-up) {
-                FullViewState.request-prev-image();
-            } else {
-                FullViewState.request-next-image();
-            }
-        }
-        accept
     }
 
     if total-images == 0: NoImage {
@@ -322,172 +212,284 @@ export component FullView inherits TouchArea {
     }
 
     HorizontalLayout {
-        img-rect := Rectangle {
+        img-rect := TouchArea {
             horizontal-stretch: 1;
-            clip: true;
+            mouse-cursor: (root.dragging && zoom-scale > 1.0) ? grabbing : crosshair;
 
-            img-el := Image {
-                source: FullViewState.curr-image;
-                image-fit: contain;
-                width: parent.width * root.zoom-scale;
-                height: parent.height * root.zoom-scale;
-                x: (parent.width - self.width) * root.pan-pos-x;
-                y: (parent.height - self.height) * root.pan-pos-y;
-            }
-
-            Image {
-                source: FullViewState.mask-overlay;
-                image-fit: contain;
-                width: img-el.width;
-                height: img-el.height;
-                x: img-el.x;
-                y: img-el.y;
-            }
-
-            footer := Rectangle {
-                visible: FullViewState.footer-visible;
-                height: 18px;
-                y: parent.height - self.height;
-                width: parent.width;
-                background: Palette.background.with-alpha(50%);
-
-                Text {
-                    x: 5px;
-                    text: (FullViewState.curr-image-index + 1) + "/" + total-images + " - " + zoom-scale-percentage + "%";
+            pointer-event(event) => {
+                context-menu.enabled = false;
+                if (event.button == PointerEventButton.middle) {
+                    if (event.kind == PointerEventKind.down) {
+                        root.start-drag-x = self.mouse-x;
+                        root.start-drag-y = self.mouse-y;
+                        root.start-pan-x = root.pan-pos-x;
+                        root.start-pan-y = root.pan-pos-y;
+                        root.dragging = true;
+                    } else if (event.kind == PointerEventKind.up) {
+                        root.dragging = false;
+                    }
                 }
-
-                Text {
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    text: FullViewState.curr-image-name;
-                    overflow: elide;
-                }
-
-                Text {
-                    x: parent.width - self.width - 5px;
-                    text: "[x,y]=[" + display-coords + "]";
-                }
-            }
-
-            select-rect := SelectRect {
-                img-offset-x: root.img-vis-x;
-                img-offset-y: root.img-vis-y;
-                img-scale: root.img-render-scale;
-                confirmed => {
-                    debug("select-rect confirmed");
-                    if (select-rect.selection.w > 2px && select-rect.selection.h > 2px) {
-                        if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].select-active {
-                            let r = select-rect.selection;
-                            debug("request-segmentation:", FullViewState.interactive-plugins[interactive-plugins-idx].id, interactive-plugins-idx);
-                            FullViewState.request-segmentation(FullViewState.interactive-plugins[interactive-plugins-idx].id, r.x / 1px, r.y / 1px, (r.x + r.w) / 1px, (r.y + r.h) / 1px, "");
-                        } else {
-                            root.zoom-to-selection();
+                if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        root.start-drag-x = self.mouse-x;
+                        root.start-drag-y = self.mouse-y;
+                        select-rect.show(self.mouse-x, self.mouse-y);
+                    } else if (event.kind == PointerEventKind.up) {
+                        if (select-rect.selection.w < 2px || select-rect.selection.h < 2px) {
+                            if FullViewState.curr-image.width > 0 {
+                                let coords = root.to-image-coords(self.mouse-x, self.mouse-y);
+                                if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].click-active {
+                                    debug("request-segmentation:", FullViewState.interactive-plugins[interactive-plugins-idx].id, interactive-plugins-idx);
+                                    FullViewState.request-segmentation(FullViewState.interactive-plugins[interactive-plugins-idx].id, coords.x, coords.y, -1, -1, "");
+                                } else if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].select-active && coords.x != coords.x + select-rect.selection.w / 1px {
+                                    select-rect.confirmed();
+                                }
+                            }
+                            select-rect.hide();
                         }
                     }
-                    select-rect.hide();
                 }
-                cancelled => {
-                    // debug("select-rect cancelled");
-                    select-rect.hide();
+                if (event.button == PointerEventButton.right) {
+                    if (event.kind == PointerEventKind.down) {
+                        root.start-drag-x = self.mouse-x;
+                        root.start-drag-y = self.mouse-y;
+                        root.start-pan-x = root.pan-pos-x;
+                        root.start-pan-y = root.pan-pos-y;
+                        root.dragging = true;
+                        rmb-down = true;
+                        show-context-menu = true;
+                    } else if (event.kind == PointerEventKind.up) {
+                        root.dragging = false;
+                        rmb-down = false;
+                        if (show-context-menu) {
+                            context-menu.enabled = true;
+                            context-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                        }
+                    }
                 }
             }
 
-            context-menu := ContextMenuArea {
-                Menu {
-                    MenuItem {
-                        title: @tr("Rotate +90");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.RotateCW });
-                        }
+            double-clicked => {
+                reset-zoom();
+                exit-full-view();
+            }
+
+            moved => {
+                if (dragging && zoom-scale > 1.0) {
+                    show-context-menu = false;
+                    let dx = self.mouse-x - root.start-drag-x;
+                    let dy = self.mouse-y - root.start-drag-y;
+                    let overflow-x = img-rect.width * (zoom-scale - 1);
+                    let overflow-y = img-rect.height * (zoom-scale - 1);
+                    if (overflow-x > 0px) {
+                        root.pan-pos-x = clamp(root.start-pan-x - dx / overflow-x, 0, 1);
+                    }
+                    if (overflow-y > 0px) {
+                        root.pan-pos-y = clamp(root.start-pan-y - dy / overflow-y, 0, 1);
+                    }
+                }
+                if (self.pressed && !dragging) {
+                    select-rect.update-selection(
+                        { x: root.start-drag-x, y: root.start-drag-y },
+                        { x: self.mouse-x, y: self.mouse-y },
+                    );
+                }
+            }
+
+            scroll-event(event) => {
+                let scroll-up = event.delta-y > 0;
+                if (event.modifiers.control || rmb-down) {
+                    zoom(scroll-up ? 1.1 : 0.9, self.mouse-x, self.mouse-y);
+                    show-context-menu = false;
+
+                    root.start-pan-x = root.pan-pos-x;
+                    root.start-pan-y = root.pan-pos-y;
+                    root.start-drag-x = self.mouse-x;
+                    root.start-drag-y = self.mouse-y;
+                } else {
+                    if (zoom-scale > 1) {
+                        return reject;
+                    }
+                    select-rect.cancelled();
+                    if (scroll-up) {
+                        FullViewState.request-prev-image();
+                    } else {
+                        FullViewState.request-next-image();
+                    }
+                }
+                accept
+            }
+
+            // TouchArea has no `clip` property of its own, so clipping the
+            // zoomed image to the visible area needs a thin Rectangle wrapper.
+            clip-rect := Rectangle {
+                clip: true;
+                width: 100%;
+                height: 100%;
+
+                img-el := Image {
+                    source: FullViewState.curr-image;
+                    image-fit: contain;
+                    width: parent.width * root.zoom-scale;
+                    height: parent.height * root.zoom-scale;
+                    x: (parent.width - self.width) * root.pan-pos-x;
+                    y: (parent.height - self.height) * root.pan-pos-y;
+                }
+
+                Image {
+                    source: FullViewState.mask-overlay;
+                    image-fit: contain;
+                    width: img-el.width;
+                    height: img-el.height;
+                    x: img-el.x;
+                    y: img-el.y;
+                }
+
+                footer := Rectangle {
+                    visible: FullViewState.footer-visible;
+                    height: 18px;
+                    y: parent.height - self.height;
+                    width: parent.width;
+                    background: Palette.background.with-alpha(50%);
+
+                    Text {
+                        x: 5px;
+                        text: (FullViewState.curr-image-index + 1) + "/" + total-images + " - " + zoom-scale-percentage + "%";
                     }
 
-                    MenuItem {
-                        title: @tr("Rotate -90");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.RotateCCW });
-                        }
+                    Text {
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: FullViewState.curr-image-name;
+                        overflow: elide;
                     }
 
-                    MenuItem {
-                        title: @tr("Crop");
-                        activated => {
-                            let r = select-rect.selection;
-                            if (r.w > 2px && r.h > 2px && select-rect.visible) {
-                                debug("Crop (x,y,w,h):", r.x, r.y, r.w, r.h);
-                                FullViewState.selection = { x: r.x, y: r.y, w: r.w, h: r.h };
-                                FullViewState.apply-edit({ kind: EditOpKind.Crop });
-                                select-rect.hide();
-                                reset-zoom();
+                    Text {
+                        x: parent.width - self.width - 5px;
+                        text: "[x,y]=[" + display-coords + "]";
+                    }
+                }
+
+                select-rect := SelectRect {
+                    img-offset-x: root.img-vis-x;
+                    img-offset-y: root.img-vis-y;
+                    img-scale: root.img-render-scale;
+                    confirmed => {
+                        debug("select-rect confirmed");
+                        if (select-rect.selection.w > 2px && select-rect.selection.h > 2px) {
+                            if interactive-plugins-idx > -1 && FullViewState.interactive-plugins[interactive-plugins-idx].select-active {
+                                let r = select-rect.selection;
+                                debug("request-segmentation:", FullViewState.interactive-plugins[interactive-plugins-idx].id, interactive-plugins-idx);
+                                FullViewState.request-segmentation(FullViewState.interactive-plugins[interactive-plugins-idx].id, r.x / 1px, r.y / 1px, (r.x + r.w) / 1px, (r.y + r.h) / 1px, "");
                             } else {
-                                debug("Crop ignored, selection is none");
+                                root.zoom-to-selection();
                             }
                         }
+                        select-rect.hide();
                     }
-
-                    MenuItem {
-                        title: @tr("Flip Horizontal");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.FlipH });
-                        }
+                    cancelled => {
+                        // debug("select-rect cancelled");
+                        select-rect.hide();
                     }
+                }
 
-                    MenuItem {
-                        title: @tr("Flip Vertical");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.FlipV });
-                        }
-                    }
-
-                    MenuItem {
-                        title: @tr("Reset image edits");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.Reset });
-                        }
-                    }
-
-                    MenuItem {
-                        title: @tr("Copy to clipboard");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.Copy });
-                        }
-                    }
-
-                    MenuItem {
-                        title: @tr("Delete");
-                        activated => {
-                            show-delete-popup();
-                        }
-                    }
-
-                    MenuSeparator { }
-
-                    MenuItem {
-                        title: @tr("Reset zoom");
-                        activated => {
-                            root.reset-zoom();
-                        }
-                    }
-
-                    MenuItem {
-                        title: @tr("Toggle footer");
-                        activated => {
-                            FullViewState.footer-visible = !FullViewState.footer-visible;
-                        }
-                    }
-
-                    MenuItem {
-                        title: @tr("Save Changes (overwrite)");
-                        activated => {
-                            FullViewState.apply-edit({ kind: EditOpKind.Save });
-                        }
-                    }
-
+                context-menu := ContextMenuArea {
                     Menu {
-                        title: @tr("Save with format");
-                        for ext in encoder_extensions: MenuItem {
-                            title: ext;
+                        MenuItem {
+                            title: @tr("Rotate +90");
                             activated => {
-                                FullViewState.save-with-format(ext);
+                                FullViewState.apply-edit({ kind: EditOpKind.RotateCW });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Rotate -90");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.RotateCCW });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Crop");
+                            activated => {
+                                let r = select-rect.selection;
+                                if (r.w > 2px && r.h > 2px && select-rect.visible) {
+                                    debug("Crop (x,y,w,h):", r.x, r.y, r.w, r.h);
+                                    FullViewState.selection = { x: r.x, y: r.y, w: r.w, h: r.h };
+                                    FullViewState.apply-edit({ kind: EditOpKind.Crop });
+                                    select-rect.hide();
+                                    reset-zoom();
+                                } else {
+                                    debug("Crop ignored, selection is none");
+                                }
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Flip Horizontal");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.FlipH });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Flip Vertical");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.FlipV });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Reset image edits");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.Reset });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Copy to clipboard");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.Copy });
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Delete");
+                            activated => {
+                                show-delete-popup();
+                            }
+                        }
+
+                        MenuSeparator { }
+
+                        MenuItem {
+                            title: @tr("Reset zoom");
+                            activated => {
+                                root.reset-zoom();
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Toggle footer");
+                            activated => {
+                                FullViewState.footer-visible = !FullViewState.footer-visible;
+                            }
+                        }
+
+                        MenuItem {
+                            title: @tr("Save Changes (overwrite)");
+                            activated => {
+                                FullViewState.apply-edit({ kind: EditOpKind.Save });
+                            }
+                        }
+
+                        Menu {
+                            title: @tr("Save with format");
+                            for ext in encoder_extensions: MenuItem {
+                                title: ext;
+                                activated => {
+                                    FullViewState.save-with-format(ext);
+                                }
                             }
                         }
                     }
@@ -501,27 +503,30 @@ export component FullView inherits TouchArea {
 
             TabWidget {
                 current-index: 0;
-                // TODO: remove
+                Tab {
+                    title: "Metadata";
+                    VerticalLayout {
+                        ImageMetadataText {
+                            img-md: FullViewState.image-metadata;
+                        }
+
+                        // TODO: Image location map
+
+                        Rectangle { }
+
+                        // TODO: respore exif table
+                        // ExifTable {
+                        //     exif-rows: FullViewState.exif-rows;
+                        // }
+                    }
+                }
+
+                // TODO: refactor
                 Tab {
                     title: "Edit";
                     EditsPanel {
                         apply-edit(op) => {
                             FullViewState.apply-edit(op);
-                        }
-                    }
-                }
-
-                Tab {
-                    // TOOD: Add info: date and time, name, path, exif and location (openstreetmap?)
-                    title: "Metadata";
-                    VerticalLayout {
-                        Text {
-                            horizontal-alignment: center;
-                            text: "WxH = " + FullViewState.curr-image.width + "x" + FullViewState.curr-image.height;
-                        }
-
-                        ExifTable {
-                            exif-rows: FullViewState.exif-rows;
                         }
                     }
                 }

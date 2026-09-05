@@ -11,7 +11,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use luminous_fs_scan::ImageId;
+use luminous_fs_scan::{ImageId, ImageMetadata};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct GridViewIdxs {
@@ -83,7 +83,7 @@ struct ThreadPoolState {
     thumb_res: Arc<RwLock<ThumbRes>>,
 
     // Full view
-    full_cache: Arc<DashMap<ImageId, SharedPixelBuffer<Rgba8Pixel>>>,
+    full_cache: Arc<DashMap<ImageId, (SharedPixelBuffer<Rgba8Pixel>, ImageMetadata)>>,
     full_loading: Mutex<HashSet<ImageId>>,
     active_idx: AtomicU32,
     window_size: usize,
@@ -213,7 +213,7 @@ impl ThreadPool {
         workers_cnt: usize,
         thumb_cache: Arc<DashMap<ImageId, (ThumbRes, SharedPixelBuffer<Rgba8Pixel>)>>,
         thumb_res: Arc<RwLock<ThumbRes>>,
-        full_cache: Arc<DashMap<ImageId, SharedPixelBuffer<Rgba8Pixel>>>,
+        full_cache: Arc<DashMap<ImageId, (SharedPixelBuffer<Rgba8Pixel>, ImageMetadata)>>,
         window_size: usize,
         grid_view_active: bool,
         handler: H,

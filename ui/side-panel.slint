@@ -18,7 +18,10 @@ export component SidePanel inherits Rectangle {
     width: is-visible ? side-width : 0px;
     clip: true;
 
-    animate width { duration: 50ms; }
+    animate width {
+        duration: 75ms;
+        easing: ease-in-out-sine;
+    }
 
     TouchArea {
         x: 0;

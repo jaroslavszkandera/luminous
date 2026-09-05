@@ -15,3 +15,117 @@ export component ExifTable inherits Rectangle {
         rows: exif-rows;
     }
 }
+
+export struct ImageMetadata {
+    // File info
+    datetime: string,
+    name: string,
+    path: string,
+    size: string,
+    resolution: string,
+    // Exif
+    camera_model: string,
+    megapixels: string,
+    iso: string,
+    focal_lenght: string,
+    exposure_bias: string,
+    apeture: string,
+    shutter_speed: string,
+}
+
+component MetadataSeparator inherits Text {
+    text: "|";
+    color: gray;
+}
+
+export component ImageMetadataText inherits HorizontalLayout {
+    in property <ImageMetadata> img-md;
+    padding-left: 10px;
+
+    VerticalLayout {
+        padding: 3px;
+        spacing: 9px;
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: img-md.datetime;
+                font-weight: 700;
+            }
+
+            Text {
+                text: img-md.name;
+                Tooltip {
+                    text: @markdown("\{img-md.name}");
+                }
+            }
+
+            Text {
+                text: img-md.path;
+                Tooltip {
+                    text: @markdown("\{img-md.path}");
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: img-md.camera-model;
+                font-weight: 700;
+            }
+
+            HorizontalLayout {
+                spacing: 2px;
+                alignment: start;
+
+                property <bool> has-size: img-md.size != "";
+                property <bool> has-resolution: img-md.resolution != "";
+                property <bool> has-megapixels: img-md.megapixels != "";
+
+                if has-size: Text {
+                    text: img-md.size;
+                }
+                if has-size && has-resolution: MetadataSeparator { }
+                if has-resolution: Text {
+                    text: img-md.resolution;
+                }
+                if (has-size || has-resolution) && has-megapixels: MetadataSeparator { }
+                if has-megapixels: Text {
+                    text: img-md.megapixels;
+                }
+            }
+
+            property <bool> has-iso: img-md.iso != "";
+            property <bool> has-focal: img-md.focal-lenght != "";
+            property <bool> has-bias: img-md.exposure-bias != "";
+            property <bool> has-aperture: img-md.apeture != "";
+            property <bool> has-shutter: img-md.shutter-speed != "";
+            property <bool> has-exif: has-iso || has-focal || has-bias || has-aperture || has-shutter;
+
+            if has-exif: HorizontalLayout {
+                spacing: 2px;
+                alignment: start;
+
+                if has-iso: Text {
+                    text: img-md.iso;
+                }
+                if has-iso && has-focal: MetadataSeparator { }
+                if has-focal: Text {
+                    text: img-md.focal-lenght;
+                }
+                if (has-iso || has-focal) && has-bias: MetadataSeparator { }
+                if has-bias: Text {
+                    text: img-md.exposure-bias;
+                }
+                if (has-iso || has-focal || has-bias) && has-aperture: MetadataSeparator { }
+                if has-aperture: Text {
+                    text: img-md.apeture;
+                }
+                if (has-iso || has-focal || has-bias || has-aperture) && has-shutter: MetadataSeparator { }
+                if has-shutter: Text {
+                    text: img-md.shutter-speed;
+                }
+            }
+        }
+    }
+}

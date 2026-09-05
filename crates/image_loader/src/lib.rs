@@ -11,14 +11,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
-use luminous_fs_scan::{ImageEntry, ImageId};
+use luminous_fs_scan::{ImageEntry, ImageId, ImageMetadata};
 use luminous_plugins::PluginManager;
 mod threadpool;
 pub use threadpool::{GridViewIdxs, View};
 use threadpool::{Job, ThreadPool, ThumbRes};
 
-pub type ImageReadyFn = Arc<dyn Fn(ImageId, SharedPixelBuffer<Rgba8Pixel>) + Send + Sync>;
-pub type ImageReadyHook = Option<ImageReadyFn>;
+pub type FullReadyFn =
+    Arc<dyn Fn(ImageId, SharedPixelBuffer<Rgba8Pixel>, ImageMetadata) + Send + Sync>;
+pub type FullReadyHook = Option<FullReadyFn>;
+pub type ThumbReadyFn = Arc<dyn Fn(ImageId, SharedPixelBuffer<Rgba8Pixel>) + Send + Sync>;
+pub type ThumbReadyHook = Option<ThumbReadyFn>;
 
 fn placeholder() -> SharedPixelBuffer<Rgba8Pixel> {
     SharedPixelBuffer::<Rgba8Pixel>::new(1, 1)
@@ -53,12 +56,12 @@ pub struct ImageLoader {
     // Full cache
     pub active_idx: Arc<AtomicUsize>,
     pub window_size: usize,
-    full_cache: Arc<DashMap<ImageId, SharedPixelBuffer<Rgba8Pixel>>>,
-    on_full_ready: Arc<RwLock<ImageReadyHook>>,
+    full_cache: Arc<DashMap<ImageId, (SharedPixelBuffer<Rgba8Pixel>, ImageMetadata)>>,
+    on_full_ready: Arc<RwLock<FullReadyHook>>,
 
     // Thumbnail cache
     thumb_cache: Arc<DashMap<ImageId, (ThumbRes, SharedPixelBuffer<Rgba8Pixel>)>>,
-    on_thumb_ready: Arc<RwLock<ImageReadyHook>>,
+    on_thumb_ready: Arc<RwLock<ThumbReadyHook>>,
     cache_dir: Option<PathBuf>,
     thumb_res: Arc<RwLock<ThumbRes>>,
     grid_view_idxs: RwLock<GridViewIdxs>,
@@ -82,10 +85,10 @@ impl ImageLoader {
         let catalog: Arc<RwLock<Vec<ImageEntry>>> = Arc::new(RwLock::new(Vec::new()));
         let thumb_cache: Arc<DashMap<ImageId, (ThumbRes, SharedPixelBuffer<Rgba8Pixel>)>> =
             Arc::new(DashMap::new());
-        let full_cache: Arc<DashMap<ImageId, SharedPixelBuffer<Rgba8Pixel>>> =
+        let full_cache: Arc<DashMap<ImageId, (SharedPixelBuffer<Rgba8Pixel>, ImageMetadata)>> =
             Arc::new(DashMap::new());
-        let on_full_ready: Arc<RwLock<ImageReadyHook>> = Arc::new(RwLock::new(None));
-        let on_thumb_ready: Arc<RwLock<ImageReadyHook>> = Arc::new(RwLock::new(None));
+        let on_full_ready: Arc<RwLock<FullReadyHook>> = Arc::new(RwLock::new(None));
+        let on_thumb_ready: Arc<RwLock<ThumbReadyHook>> = Arc::new(RwLock::new(None));
         let thumb_res: Arc<RwLock<ThumbRes>> = Arc::new(RwLock::new(ThumbRes::Small));
 
         let handler = {
@@ -119,20 +122,17 @@ impl ImageLoader {
                     }
                 }
                 Job::Image { id } => {
-                    let Some(path) = catalog
-                        .read()
-                        .unwrap()
-                        .get(id.0 as usize)
-                        .map(|e| e.path.clone())
-                    else {
+                    let Some(entry) = catalog.read().unwrap().get(id.0 as usize).cloned() else {
                         return;
                     };
                     let t = Instant::now();
-                    let buffer = Self::decode_full(&path, &plugin_manager);
+                    let (buffer, resolution) = Self::decode_full(&entry.path, &plugin_manager);
                     trace!("Full id={id:?} {:.1}ms", t.elapsed().as_secs_f64() * 1000.0);
-                    full_cache.insert(id, buffer.clone());
+                    let metadata = ImageMetadata::from_entry(&entry, resolution.0, resolution.1);
+                    full_cache.insert(id, (buffer.clone(), metadata.clone()));
+                    // TODO: check if active id == id
                     if let Some(h) = on_full_ready.read().unwrap().as_ref() {
-                        h(id, buffer);
+                        h(id, buffer, metadata);
                     }
                 }
             }
@@ -178,7 +178,7 @@ impl ImageLoader {
 
     pub fn on_full_ready<F>(&self, f: F)
     where
-        F: Fn(ImageId, SharedPixelBuffer<Rgba8Pixel>) + Send + Sync + 'static,
+        F: Fn(ImageId, SharedPixelBuffer<Rgba8Pixel>, ImageMetadata) + Send + Sync + 'static,
     {
         *self.on_full_ready.write().unwrap() = Some(Arc::new(f));
     }
@@ -254,7 +254,7 @@ impl ImageLoader {
     pub fn get_curr_buffer(&self) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         let idx = self.active_idx.load(Ordering::Relaxed);
         let image_id = *self.catalog_view.read().ok()?.get(idx)?;
-        self.full_cache.get(&image_id).map(|r| r.clone())
+        self.full_cache.get(&image_id).map(|r| r.0.clone())
     }
 
     pub fn get_curr_idx(&self) -> usize {
@@ -285,11 +285,11 @@ impl ImageLoader {
     }
 
     /// Store an edited full-resolution buffer for the image at view_idx
-    pub fn cache_buffer(&self, view_idx: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
-        if let Some(id) = self.resolve_view_id(view_idx) {
-            self.full_cache.insert(id, buffer);
-        }
-    }
+    // pub fn cache_buffer(&self, view_idx: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
+    //     if let Some(id) = self.resolve_view_id(view_idx) {
+    //         self.full_cache.insert(id, buffer);
+    //     }
+    // }
 
     /// Drop the cached full-resolution buffer for view_idx
     pub fn invalidate_buffer(&self, view_idx: usize) {
@@ -298,7 +298,7 @@ impl ImageLoader {
         }
     }
 
-    pub fn load_full_progressive(&self, index: usize) -> Image {
+    pub fn load_full_progressive(&self, index: usize) -> (Image, Option<ImageMetadata>) {
         self.active_idx.store(index, Ordering::Relaxed);
         self.pool.set_active_idx(index);
 
@@ -307,7 +307,7 @@ impl ImageLoader {
 
         if len == 0 {
             error!("catalog_view empty not clearing slinding window");
-            return Image::default();
+            return (Image::default(), None);
         }
 
         let window_size = self.window_size as isize;
@@ -328,14 +328,14 @@ impl ImageLoader {
 
         let target_id = catalog_view[index];
 
-        if let Some(buf) = self.full_cache.get(&target_id) {
+        if let Some(cache) = self.full_cache.get(&target_id) {
             trace!("Full cache hit: {index}");
-            return Image::from_rgba8(buf.clone());
+            return (Image::from_rgba8(cache.0.clone()), Some(cache.1.clone()));
         }
 
         self.thumb_cache
             .get(&target_id)
-            .map(|buf| Image::from_rgba8(buf.1.clone()))
+            .map(|cache| (Image::from_rgba8(cache.1.clone()), None))
             .unwrap_or_default()
     }
 
@@ -420,16 +420,18 @@ impl ImageLoader {
         to_pixel_buffer(resized)
     }
 
-    fn decode_full(path: &Path, plugin_manager: &PluginManager) -> SharedPixelBuffer<Rgba8Pixel> {
+    fn decode_full(
+        path: &Path,
+        plugin_manager: &PluginManager,
+    ) -> (SharedPixelBuffer<Rgba8Pixel>, (u32, u32)) {
         let t = Instant::now();
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) => {
                 error!("Failed to read {path:?}: {e}");
-                return placeholder();
+                return (placeholder(), (0, 0));
             }
         };
-
         let known_format = image::guess_format(&bytes).ok();
         trace!(
             "Detected format for {:?} in {:.3}ms: {:?}",
@@ -437,16 +439,24 @@ impl ImageLoader {
             t.elapsed().as_secs_f64() * 1000.0,
             known_format
         );
-
         match known_format {
             Some(_) => decode_oriented(&bytes)
-                .map(to_pixel_buffer)
+                .map(|img| {
+                    let dims = (img.width(), img.height());
+                    (to_pixel_buffer(img), dims)
+                })
                 .map_err(|e| error!("Image load failed {path:?}: {e}"))
-                .unwrap_or_else(|_| placeholder()),
-            None => plugin_manager.decode(path).unwrap_or_else(|| {
-                error!("Image load failed {path:?}: Unknown format");
-                placeholder()
-            }),
+                .unwrap_or_else(|_| (placeholder(), (0, 0))),
+            None => plugin_manager.decode(path).map_or_else(
+                || {
+                    error!("Image load failed {path:?}: Unknown format");
+                    (placeholder(), (0, 0))
+                },
+                |buf| {
+                    let dims = (buf.width(), buf.height());
+                    (buf, dims)
+                },
+            ),
         }
     }
 

@@ -79,21 +79,22 @@ impl AppController {
 
         let weak_full = window_weak.clone();
         let loader_full = Arc::clone(&loader);
-        loader.on_full_ready(move |img_id, buf| {
+        loader.on_full_ready(move |img_id, buffer, metadata| {
             let loader_full = loader_full.clone();
             let pm = plugin_manager.clone();
             let _ = weak_full.upgrade_in_event_loop(move |ui| {
                 let fv = ui.global::<FullViewState>();
                 let pos = fv.get_curr_image_index() as usize;
                 if loader_full.resolve_view_id(pos) == Some(img_id) {
-                    fv.set_curr_image(Image::from_rgba8(buf.clone()));
+                    fv.set_curr_image(Image::from_rgba8(buffer.clone()));
                     fv.set_mask_overlay(Image::default());
+                    fv.set_image_metadata(ui::full_view_presenter::to_ui_metadata(Some(&metadata)));
                     let plugins_auto_set = false; // TODO
                     if plugins_auto_set {
                         for plugin in pm.get_interactive_plugins() {
                             if plugins_auto_set && let Some(path) = loader_full.get_path(pos) {
                                 let p = Arc::clone(plugin);
-                                let b = buf.clone();
+                                let b = buffer.clone();
                                 std::thread::spawn(move || {
                                     p.set_interactive_image(&b, &path);
                                 });
@@ -284,13 +285,16 @@ impl AppController {
         let weak = self.window_weak.clone();
         let loader = self.loader.clone();
 
-        let display_img = loader.load_full_progressive(index);
+        let (display_img, image_metadata) = loader.load_full_progressive(index);
 
         if let Some(ui) = weak.upgrade() {
             let fv = ui.global::<FullViewState>();
             fv.set_curr_image(display_img);
             fv.set_mask_overlay(Image::default());
             fv.set_curr_image_index(index as i32);
+            fv.set_image_metadata(ui::full_view_presenter::to_ui_metadata(
+                image_metadata.as_ref(),
+            ));
             if let Some(img_name) = loader.get_file_name(index) {
                 fv.set_curr_image_name(img_name.into());
             }
@@ -549,7 +553,8 @@ impl AppController {
                 let active_idx = loader.active_idx.load(Ordering::Relaxed);
                 if before_idx == active_idx {
                     if save_to_cache {
-                        loader.cache_buffer(active_idx, new_buf.clone());
+                        // WARN: deprecated
+                        // loader.cache_buffer(active_idx, new_buf.clone());
                     }
 
                     let _ = weak.upgrade_in_event_loop(move |ui| {
@@ -759,7 +764,8 @@ impl AppController {
         }
 
         drop(acc); // set exif borrows a ref
-        ui::full_view_presenter::set_exif(app_controller);
+        // ui::full_view_presenter::set_exif(app_controller);
+        // ui::full_view_presenter::set_curr_image_metadata(app_controller);
     }
 }
 
