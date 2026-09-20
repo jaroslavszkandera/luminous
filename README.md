@@ -14,13 +14,13 @@ A performant cross-platform image viewer and editor built with Rust and Slint, w
 Run from source:
 
 ```bash
-cargo run --release -- ./path/to/your/images
+cargo run ./path/to/your/image(s)
 ```
 
-For quicker iteration during development:
+Run from source (release profile):
 
 ```bash
-cargo run --profile quick-release -- ./path/to/your/images
+cargo run --release -- ./path/to/your/image(s)
 ```
 
 Additional image formats can be enabled with `--features` flag:
@@ -58,7 +58,7 @@ See each plugin's `README.md` for details.
 View all CLI options:
 
 ```bash
-cargo run --release -- --help
+cargo run -- --help
 ```
 
 The app automatically looks for a TOML config file at:

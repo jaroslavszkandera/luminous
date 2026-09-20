@@ -63,32 +63,32 @@ export component GridView inherits Rectangle {
     }
 
     public function page-down() {
-        scroll-area.viewport-y = Math.max(
-            scroll-area.viewport-y - scroll-area.height,
-            scroll-area.height - scroll-area.viewport-height);
+        scroll-area.content-y = Math.max(
+            scroll-area.content-y - scroll-area.height,
+            scroll-area.height - scroll-area.content-height);
         update-visible-rows();
     }
 
     public function page-up() {
-        scroll-area.viewport-y = Math.min(
-            scroll-area.viewport-y + scroll-area.height,
+        scroll-area.content-y = Math.min(
+            scroll-area.content-y + scroll-area.height,
             0px);
         update-visible-rows();
     }
 
     public function page-top() {
-        scroll-area.viewport-y = 0;
+        scroll-area.content-y = 0;
         update-visible-rows();
     }
     public function page-bottom() {
-        scroll-area.viewport-y = scroll-area.height - scroll-area.viewport-height;
+        scroll-area.content-y = scroll-area.height - scroll-area.content-height;
         update-visible-rows();
     }
 
     public function update-visible-rows() {
         let item-h = grid-container.item-size + grid-container.gap;
         if (item-h > 1px && root.height > 1px) {
-            let first-visible-row = floor(-scroll-area.viewport-y / item-h);
+            let first-visible-row = floor(-scroll-area.content-y / item-h);
             let visible-rows = ceil(scroll-area.height / item-h);
             GridViewState.request-grid-data(first-visible-row, visible-rows, grid-container.cols);
         }
@@ -97,7 +97,7 @@ export component GridView inherits Rectangle {
     public function update-grid-cols(cols: int) {
         let old-item-h = grid-container.item-size + grid-container.gap;
         let old-cols = grid-container.cols;
-        let first-row = old-item-h > 0px ? floor(-scroll-area.viewport-y / old-item-h) : 0;
+        let first-row = old-item-h > 0px ? floor(-scroll-area.content-y / old-item-h) : 0;
         let first-visible-index = first-row * old-cols;
 
         let new-cols = clamp(cols, 2, 20);
@@ -106,7 +106,7 @@ export component GridView inherits Rectangle {
         let new-first-row = floor(first-visible-index / new-cols);
         let new-item-h = scroll-area.width / new-cols + grid-container.gap;
 
-        scroll-area.viewport-y = -new-first-row * new-item-h;
+        scroll-area.content-y = -new-first-row * new-item-h;
         scroll-area.sync-bucket-resolution();
         update-visible-rows();
     }
@@ -123,12 +123,12 @@ export component GridView inherits Rectangle {
         let grid-row = floor(row / cols);
         let item-top = grid-row * item-h;
         let item-bottom = item-top + item-h;
-        let view-top = -scroll-area.viewport-y;
+        let view-top = -scroll-area.content-y;
         let view-bottom = view-top + scroll-area.height;
         if (item-top >= view-top && item-bottom <= view-bottom) {
             return;
         }
-        scroll-area.viewport-y = Math.max(-item-top, scroll-area.height - scroll-area.viewport-height);
+        scroll-area.content-y = Math.max(-item-top, scroll-area.height - scroll-area.content-height);
         update-visible-rows();
     }
 
@@ -203,7 +203,7 @@ export component GridView inherits Rectangle {
             scroll-area := ScrollView {
                 x: 0;
                 width: parent.width - side-panel.width;
-                viewport-height: grid-touch.height;
+                content-height: grid-touch.height;
                 property <[length]> resolutions: [256 * 1px, 512 * 1px, 1024 * 1px];
 
                 function bucket-resolution(size: length) -> int {
@@ -224,15 +224,15 @@ export component GridView inherits Rectangle {
                     }
                 }
 
-                property <length> last-viewport-y: scroll-area.viewport-y;
+                property <length> last-viewport-y: scroll-area.content-y;
                 scroll-timer := Timer {
                     interval: 60ms;
                     running: root.visible;
                     triggered => {
-                        if scroll-area.viewport-y != last-viewport-y {
+                        if scroll-area.content-y != last-viewport-y {
                             root.update-visible-rows();
                         }
-                        last-viewport-y = scroll-area.viewport-y;
+                        last-viewport-y = scroll-area.content-y;
                     }
                 }
 

@@ -12,8 +12,18 @@ export enum RotateAngle { R90, R180, R270, Random }
 export enum FlipDirection { Horizontal, Vertical }
 
 export enum PipelineStepKind {
-    Rotate, GaussianBlur, Brighten, Resize, ExtractChannel, Flip,
-    Contrast, Saturation, Crop, Grayscale, Noise, Sharpness,
+    Rotate,
+    GaussianBlur,
+    Brighten,
+    Resize,
+    ExtractChannel,
+    Flip,
+    Contrast,
+    Saturation,
+    Crop,
+    Grayscale,
+    Noise,
+    Sharpness,
 }
 
 export struct PipelineStep {
@@ -425,7 +435,7 @@ export component PipelinePanel inherits Rectangle {
             }
 
             ScrollView {
-                viewport-height: steps.length * 76px;
+                content-height: steps.length * 76px;
                 VerticalLayout {
                     for step[i] in root.steps: StepWrapper {
                         step: step;
