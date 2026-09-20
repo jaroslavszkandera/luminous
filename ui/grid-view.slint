@@ -52,6 +52,13 @@ export component GridView inherits Rectangle {
         }
     }
 
+    settings := Settings {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.width * 90%;
+        height: root.height * 90%;
+    }
+
     public function show-settings() {
         settings.show();
         SettingsState.get-image-cache-count();
@@ -136,7 +143,7 @@ export component GridView inherits Rectangle {
         Rectangle {
             background: Palette.background;
             width: 100%;
-            height: 35px;
+            height: 42px;
 
             HorizontalLayout {
                 padding: 5px;
@@ -161,7 +168,7 @@ export component GridView inherits Rectangle {
 
                 search-input := LineEdit {
                     placeholder-text: "Search";
-                    font-size: 16px;
+                    font-size: 14px;
                     accepted(text) => {
                         GridViewState.search-submitted(self.text);
                     }
@@ -182,13 +189,6 @@ export component GridView inherits Rectangle {
                     clicked => {
                         GridViewState.side-panel-visible = !GridViewState.side-panel-visible;
                     }
-                }
-
-                settings := Settings {
-                    x: (root.width - self.width) / 2;
-                    y: (root.height - self.height) / 2;
-                    width: root.width * 90%;
-                    height: root.height * 90%;
                 }
 
                 Button {

@@ -182,7 +182,15 @@ impl AppController {
         });
 
         if !self.catalog_view.is_empty() {
-            self.handle_full_view_load(self.scan.start_index);
+            let pos = if self.scan.is_dir {
+                0
+            } else {
+                self.catalog_view
+                    .iter()
+                    .position(|&id| id.0 == self.scan.start_index)
+                    .unwrap_or(0)
+            };
+            self.handle_full_view_load(pos);
         }
     }
 
@@ -329,10 +337,10 @@ impl AppController {
                 let _ = trash::delete(&p);
             }
 
+            let mut neighbour_id: Option<ImageId> = None;
             if before_idx < self.catalog_view.len() {
                 let deleted_id = self.catalog_view.remove(before_idx).0;
                 self.scan.image_entries.remove(deleted_id);
-                self.scan.start_index = before_idx.saturating_sub(1);
                 for id in &mut self.catalog_view {
                     if id.0 > deleted_id {
                         id.0 -= 1;
@@ -342,6 +350,20 @@ impl AppController {
                     if entry.id.0 > deleted_id {
                         entry.id.0 -= 1;
                     }
+                }
+                neighbour_id = if self.catalog_view.is_empty() {
+                    None
+                } else {
+                    self.catalog_view
+                        .get(
+                            before_idx
+                                .saturating_sub(1)
+                                .min(self.catalog_view.len() - 1),
+                        )
+                        .copied()
+                };
+                if let Some(id) = neighbour_id {
+                    self.scan.start_index = id.0;
                 }
                 self.selected.remove(&ImageId(deleted_id));
                 self.selected = self
@@ -360,6 +382,12 @@ impl AppController {
             loader.set_catalog(self.scan.image_entries.clone());
             self.grid_view_idxs = None;
             self.rebuild_view();
+            if self.scan.is_dir
+                && let Some(id) = neighbour_id
+                && let Some(pos) = self.catalog_view.iter().position(|&cid| cid == id)
+            {
+                self.handle_full_view_load(pos);
+            }
             return;
         }
 
