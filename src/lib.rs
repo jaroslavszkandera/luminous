@@ -19,10 +19,10 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 pub(crate) struct AppController {
     pub(crate) loader: Arc<ImageLoader>,
+    pub(crate) plugin_manager: Arc<PluginManager>,
     pub(crate) scan: ScanResult,
     pub(crate) catalog_view: Vec<ImageId>,
     pub(crate) grid_view_idxs: Option<GridViewIdxs>,
@@ -50,7 +50,7 @@ impl AppController {
             config.threads,
             config.window_size,
             scan.is_dir,
-            Arc::clone(&plugin_manager),
+            plugin_manager.clone(),
         ));
 
         let weak_thumb = window_weak.clone();
@@ -79,9 +79,11 @@ impl AppController {
 
         let weak_full = window_weak.clone();
         let loader_full = Arc::clone(&loader);
+        let pm_tmp = plugin_manager.clone();
+
         loader.on_full_ready(move |img_id, buffer, metadata| {
             let loader_full = loader_full.clone();
-            let pm = plugin_manager.clone();
+            let pm = pm_tmp.clone();
             let _ = weak_full.upgrade_in_event_loop(move |ui| {
                 let fv = ui.global::<FullViewState>();
                 let pos = fv.get_curr_image_index() as usize;
@@ -107,6 +109,7 @@ impl AppController {
 
         Self {
             loader,
+            plugin_manager,
             scan,
             catalog_view: vec![],
             grid_view_idxs: None,
@@ -578,7 +581,7 @@ impl AppController {
                     result.height(),
                 );
 
-                let active_idx = loader.active_idx.load(Ordering::Relaxed);
+                let active_idx = loader.get_full_active_idx();
                 if before_idx == active_idx {
                     if save_to_cache {
                         // WARN: deprecated
@@ -609,15 +612,16 @@ impl AppController {
     ) {
         let weak = self.window_weak.clone();
         let loader = self.loader.clone();
-        let before_idx = loader.active_idx.load(Ordering::Relaxed);
+        let before_idx = loader.get_full_active_idx();
+        let plugin_manager = self.plugin_manager.clone();
 
         std::thread::Builder::new()
             .name("segm".to_string())
             .spawn(move || {
-                if let Some(plugin) = loader.plugin_manager.get_plugin_by_id(&plugin_id) {
+                if let Some(plugin) = plugin_manager.get_plugin_by_id(&plugin_id) {
                     if txt.len() > 0 {
                         if let Some(mask) = plugin.text_to_mask(txt) {
-                            if before_idx == loader.active_idx.load(Ordering::Relaxed) {
+                            if before_idx == loader.get_full_active_idx() {
                                 let _ = weak.upgrade_in_event_loop(move |ui| {
                                     ui.global::<FullViewState>()
                                         .set_mask_overlay(Image::from_rgba8(mask));
@@ -630,7 +634,7 @@ impl AppController {
                         }
                     } else if x2 < 0 || y2 < 0 {
                         if let Some(mask) = plugin.interactive_click(x1 as u32, y1 as u32) {
-                            if before_idx == loader.active_idx.load(Ordering::Relaxed) {
+                            if before_idx == loader.get_full_active_idx() {
                                 let _ = weak.upgrade_in_event_loop(move |ui| {
                                     ui.global::<FullViewState>()
                                         .set_mask_overlay(Image::from_rgba8(mask));
@@ -644,7 +648,7 @@ impl AppController {
                     } else if let Some(mask) =
                         plugin.interactive_rect_select(x1 as u32, y1 as u32, x2 as u32, y2 as u32)
                     {
-                        if before_idx == loader.active_idx.load(Ordering::Relaxed) {
+                        if before_idx == loader.get_full_active_idx() {
                             let _ = weak.upgrade_in_event_loop(move |ui| {
                                 ui.global::<FullViewState>()
                                     .set_mask_overlay(Image::from_rgba8(mask));
@@ -751,7 +755,6 @@ impl AppController {
     fn handle_open_images(app_controller: Rc<RefCell<Self>>) {
         let extra_exts = app_controller
             .borrow()
-            .loader
             .plugin_manager
             .get_supported_extensions();
 

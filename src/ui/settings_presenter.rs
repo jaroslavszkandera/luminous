@@ -41,11 +41,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
         .unwrap();
     });
 
-    let plugins = app_controller
-        .borrow()
-        .loader
-        .plugin_manager
-        .get_all_plugins();
+    let plugins = app_controller.borrow().plugin_manager.get_all_plugins();
     for plugin in plugins {
         let id = plugin.id.clone();
 
@@ -80,7 +76,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
 
     let acc = app_controller.clone();
     sg.on_settings_opened(move || {
-        let plugins_manager = acc.borrow().loader.plugin_manager.clone();
+        let plugins_manager = acc.borrow().plugin_manager.clone();
         let plugins = plugins_manager.get_all_plugins();
         let plugin_ids: Vec<String> = plugins.iter().map(|p| p.id.clone()).collect();
 
@@ -139,7 +135,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
 
     let acc = app_controller.clone();
     sg.on_toggle_plugin_enable(move |id| {
-        let plugins_manager = acc.borrow().loader.plugin_manager.clone();
+        let plugins_manager = acc.borrow().plugin_manager.clone();
         if let Some(plugin) = plugins_manager.get_plugin_by_id(&id) {
             if plugin.is_running() {
                 plugin.stop(5000, false);

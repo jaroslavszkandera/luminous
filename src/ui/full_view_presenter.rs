@@ -43,7 +43,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
                 c_ref.loader.get_curr_buffer(),
                 c_ref.loader.get_curr_img_path(),
                 c_ref.window_weak.clone(),
-                c_ref.loader.plugin_manager.clone(),
+                c_ref.plugin_manager.clone(),
             )
         };
         save_image(img, path, format.as_str().into(), plugin_manager);
@@ -115,7 +115,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
     // });
 
     let acc = app_controller.clone();
-    let pm = acc.borrow().loader.plugin_manager.clone();
+    let pm = acc.borrow().plugin_manager.clone();
     for interactive_plugin in pm.get_interactive_plugins() {
         let weak_ui = acc.borrow().window_weak.clone();
         let id = interactive_plugin.id.clone();
@@ -163,7 +163,7 @@ pub fn register(window: &MainWindow, app_controller: Rc<RefCell<AppController>>)
 fn refresh_interactive_plugins(app_controller: &Rc<RefCell<AppController>>) {
     let c_ref = app_controller.borrow();
     let weak = c_ref.window_weak.clone();
-    let pm = c_ref.loader.plugin_manager.clone();
+    let pm = c_ref.plugin_manager.clone();
     let plugins_vec: Vec<crate::Plugin> = pm
         .get_interactive_plugins()
         .map(|p| {

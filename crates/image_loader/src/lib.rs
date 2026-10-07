@@ -48,14 +48,13 @@ pub fn to_slint_image(buf: SharedPixelBuffer<Rgba8Pixel>) -> Image {
 }
 
 pub struct ImageLoader {
-    pub plugin_manager: Arc<PluginManager>,
     catalog: Arc<RwLock<Vec<ImageEntry>>>,
     catalog_view: Arc<RwLock<Vec<ImageId>>>,
     pool: Arc<ThreadPool>,
 
     // Full cache
-    pub active_idx: Arc<AtomicUsize>,
-    pub window_size: usize,
+    full_active_idx: Arc<AtomicUsize>,
+    window_size: usize,
     full_cache: Arc<DashMap<ImageId, (SharedPixelBuffer<Rgba8Pixel>, ImageMetadata)>>,
     on_full_ready: Arc<RwLock<FullReadyHook>>,
 
@@ -151,7 +150,6 @@ impl ImageLoader {
         Self {
             window_size,
             cache_dir,
-            plugin_manager,
             pool: Arc::new(pool),
             catalog,
             catalog_view: Arc::new(RwLock::new(Vec::new())),
@@ -162,7 +160,7 @@ impl ImageLoader {
                 focus: 0,
                 end: 0,
             }),
-            active_idx: Arc::new(AtomicUsize::new(0)),
+            full_active_idx: Arc::new(AtomicUsize::new(0)),
             thumb_res,
             on_thumb_ready,
             on_full_ready,
@@ -185,6 +183,10 @@ impl ImageLoader {
 
     pub fn set_bucket_resolution(&self, resolution: u32) {
         *self.thumb_res.write().unwrap() = ThumbRes::try_from(resolution).unwrap();
+    }
+
+    pub fn get_full_active_idx(&self) -> usize {
+        self.full_active_idx.load(Ordering::Relaxed)
     }
 
     pub fn set_active_view(&self, active_view: View) {
@@ -232,7 +234,7 @@ impl ImageLoader {
     }
 
     pub fn get_curr_img_path(&self) -> Option<PathBuf> {
-        let idx = self.active_idx.load(Ordering::Relaxed);
+        let idx = self.full_active_idx.load(Ordering::Relaxed);
         let image_id = *self.catalog_view.read().ok()?.get(idx)?;
         if let Some(path) = self
             .catalog
@@ -245,20 +247,20 @@ impl ImageLoader {
         } else {
             error!(
                 "No path for curr img idx {}",
-                self.active_idx.load(Ordering::Relaxed)
+                self.full_active_idx.load(Ordering::Relaxed)
             );
             None
         }
     }
 
     pub fn get_curr_buffer(&self) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-        let idx = self.active_idx.load(Ordering::Relaxed);
+        let idx = self.full_active_idx.load(Ordering::Relaxed);
         let image_id = *self.catalog_view.read().ok()?.get(idx)?;
         self.full_cache.get(&image_id).map(|r| r.0.clone())
     }
 
     pub fn get_curr_idx(&self) -> usize {
-        self.active_idx.load(Ordering::Relaxed)
+        self.full_active_idx.load(Ordering::Relaxed)
     }
 
     /// Resolve the ImageId of the image at position view_idx
@@ -299,7 +301,7 @@ impl ImageLoader {
     }
 
     pub fn load_full_progressive(&self, index: usize) -> (Image, Option<ImageMetadata>) {
-        self.active_idx.store(index, Ordering::Relaxed);
+        self.full_active_idx.store(index, Ordering::Relaxed);
         self.pool.set_active_idx(index);
 
         let catalog_view = self.catalog_view.read().unwrap();
@@ -311,10 +313,12 @@ impl ImageLoader {
         }
 
         let window_size = self.window_size as isize;
-        let active_idx = index as isize;
+        let full_active_idx = index as isize;
 
         let valid_ids: HashSet<ImageId> = (-window_size..=window_size)
-            .map(|offset| catalog_view[(active_idx + offset).rem_euclid(len as isize) as usize])
+            .map(|offset| {
+                catalog_view[(full_active_idx + offset).rem_euclid(len as isize) as usize]
+            })
             .collect();
 
         self.full_cache.retain(|k, _| valid_ids.contains(k));

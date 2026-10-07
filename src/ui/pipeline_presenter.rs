@@ -78,7 +78,7 @@ pub fn register(window: &MainWindow, c: Rc<RefCell<AppController>>, factory: Arc
             let c_ref = acc.borrow();
             let paths = c_ref.collect_selected_paths();
             let weak = c_ref.window_weak.clone();
-            let plugin_manager = c_ref.loader.plugin_manager.clone();
+            let plugin_manager = c_ref.plugin_manager.clone();
             (paths, weak, plugin_manager)
         };
         if paths.is_empty() {
