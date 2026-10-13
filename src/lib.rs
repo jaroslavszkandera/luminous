@@ -249,13 +249,6 @@ impl AppController {
             .enumerate()
             .map(|(i, &img_id)| {
                 let row_idx = gv_idxs.start + i;
-
-                let existing_image = self
-                    .grid_model
-                    .row_data(i)
-                    .map(|item| item.image)
-                    .unwrap_or_default();
-
                 GridItem {
                     img_id: img_id.0 as i32,
                     grid_id: row_idx as i32,
@@ -263,8 +256,7 @@ impl AppController {
                         .loader
                         .get_grid_thumb(img_id)
                         .map(Image::from_rgba8)
-                        // .unwrap_or_default() // When to switch to default?
-                        .unwrap_or(existing_image),
+                        .unwrap_or_default(),
                     selected: self.selected.contains(&img_id),
                 }
             })
